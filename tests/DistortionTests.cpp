@@ -235,6 +235,63 @@ TEST(DawnFc, testZeroCoeffs) {
   ASSERT_DOUBLE_EQ(uy, 10.0);
 }
 
+// JunoCam forward map, mirroring ISIS JunoDistortionMap::SetUndistortedFocalPlane:
+//   distorted = undistorted * (1 + k0 + k1*r^2 + k2*r^4)
+// For (ux, uy) = (5, 5): r^2 = 50, dr = 1 + 1e-4*50 + 1e-8*2500 = 1.005025,
+// so distorted = 5 * 1.005025 = 5.025125.
+TEST(JunoCam, testApply) {
+  double ux = 5.0, uy = 5.0;
+  double dx, dy;
+  double focalLength = 1000.0;
+  double desiredPrecision = 1e-7;
+  std::vector<double> coeffs = {0.0, 1e-4, 1e-8};
+
+  applyDistortion(ux, uy, dx, dy, coeffs, focalLength,
+                  DistortionType::JUNOCAM, desiredPrecision);
+
+  EXPECT_NEAR(dx, 5.025125, 1e-8);
+  EXPECT_NEAR(dy, 5.025125, 1e-8);
+}
+
+// Applying then removing the JunoCam distortion must return the original point.
+TEST(JunoCam, testRoundTrip) {
+  double ux = 5.0, uy = 5.0;
+  double dx, dy, rx, ry;
+  double focalLength = 1000.0;
+  double tolerance = 1e-8;
+  // Real JunoCam coefficients, scaled to focal-plane units:
+  // [K0, K1/pp^2, K2/pp^4] with K1 = -5.9624209455667325e-08,
+  // K2 = 2.7381910042256151e-14, pixel pitch pp = 0.0074 mm.
+  std::vector<double> coeffs = {0.0, -1.0888332822e-03, 9.1315111e-06};
+
+  applyDistortion(ux, uy, dx, dy, coeffs, focalLength,
+                  DistortionType::JUNOCAM, tolerance, tolerance);
+  removeDistortion(dx, dy, rx, ry, coeffs, focalLength,
+                   DistortionType::JUNOCAM, tolerance);
+
+  EXPECT_NEAR(rx, ux, 1e-8);
+  EXPECT_NEAR(ry, uy, 1e-8);
+}
+
+// Zero coefficients must be the identity in both directions.
+TEST(JunoCam, testZeroCoeffs) {
+  double ux = 7.0, uy = 3.0;
+  double dx, dy, rx, ry;
+  double focalLength = 1000.0;
+  double tolerance = 1e-7;
+  std::vector<double> coeffs = {0.0, 0.0, 0.0};
+
+  applyDistortion(ux, uy, dx, dy, coeffs, focalLength,
+                  DistortionType::JUNOCAM, tolerance, tolerance);
+  removeDistortion(dx, dy, rx, ry, coeffs, focalLength,
+                   DistortionType::JUNOCAM, tolerance);
+
+  EXPECT_NEAR(dx, 7.0, 1e-8);
+  EXPECT_NEAR(dy, 3.0, 1e-8);
+  EXPECT_NEAR(rx, 7.0, 1e-8);
+  EXPECT_NEAR(ry, 3.0, 1e-8);
+}
+
 TEST(KaguyaLism, testRemoveCoeffs) {
   csm::ImageCoord imagePt(1.0, 1.0);
 
