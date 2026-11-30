@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include <math.h>
+#include <fstream>
 #include <iostream>
 
 #include <nlohmann/json_fwd.hpp> // forward declaration
@@ -137,4 +138,76 @@ TEST_F(OrbitalPushFrameSensorModel, ImageToGroundHeight) {
   // These numbers may not be perfectly equal because the ray may not
   // go perfectly straight down.
   EXPECT_NEAR(height, norm(heightVec), 0.01);
+}
+
+// One-row framelets (framelet_height 1): a framing camera with a rolling
+// shutter, each detector row exposed at its own epoch. The sensor moves
+// ~0.1 px per row (data/rowFrameletPushFrame.json).
+class RowFrameletPushFrameSensorModel : public ::testing::Test {
+ protected:
+  json isdJson;
+  UsgsAstroPushFrameSensorModel sensorModel;
+
+  void SetUp() override {
+    std::ifstream isdFile("data/rowFrameletPushFrame.json");
+    isdFile >> isdJson;
+    isdJson["image_identifier"] = "rowFrameletPushFrame";
+    csm::WarningList warnings;
+    sensorModel.populateModel(
+        sensorModel.constructStateFromIsd(isdJson.dump(), &warnings));
+  }
+
+  // A frame camera with the same ISD, frozen at the epoch of row `row`: the
+  // ISD's ephemeris tables have one sample per row, at that row's epoch.
+  void frameModelAtRow(int row, UsgsAstroFrameSensorModel &frameModel) {
+    json frameIsd = isdJson;
+    frameIsd["name_model"] = "USGS_ASTRO_FRAME_SENSOR_MODEL";
+    frameIsd["center_ephemeris_time"] =
+        isdJson["instrument_position"]["ephemeris_times"][row];
+    for (const char *table : {"instrument_position", "instrument_pointing", "body_rotation"}) {
+      for (auto &column : frameIsd[table].items()) {
+        if (column.key() != "constant_frames" &&
+            column.key() != "time_dependent_frames" &&
+            column.value().is_array()) {
+          column.value() = json::array({isdJson[table][column.key()][row]});
+        }
+      }
+    }
+    csm::WarningList warnings;
+    frameModel.populateModel(
+        frameModel.constructStateFromIsd(frameIsd.dump(), &warnings));
+  }
+};
+
+TEST_F(RowFrameletPushFrameSensorModel, ImageToGroundMatchesFrameAtRowEpoch) {
+  for (int row = 0; row < 16; row++) {
+    UsgsAstroFrameSensorModel frameModel;
+    frameModelAtRow(row, frameModel);
+    for (double samp = 0.5; samp < 16; samp += 3) {
+      for (double offset : {0.1, 0.5, 0.9}) {
+        csm::ImageCoord imagePt(row + offset, samp);
+        csm::EcefCoord pushPt = sensorModel.imageToGround(imagePt, 0.0);
+        csm::EcefCoord framePt = frameModel.imageToGround(imagePt, 0.0);
+        EXPECT_NEAR(pushPt.x, framePt.x, 1e-6) << row << " " << offset << " " << samp;
+        EXPECT_NEAR(pushPt.y, framePt.y, 1e-6) << row << " " << offset << " " << samp;
+        EXPECT_NEAR(pushPt.z, framePt.z, 1e-6) << row << " " << offset << " " << samp;
+      }
+    }
+  }
+}
+
+TEST_F(RowFrameletPushFrameSensorModel, Inversion) {
+  double achievedPrecision;
+  for (int row = 0; row < 16; row++) {
+    for (double samp = 0.5; samp < 16; samp += 3) {
+      for (double offset : {0.1, 0.5, 0.9}) {
+        csm::ImageCoord imagePt(row + offset, samp);
+        csm::EcefCoord groundPt = sensorModel.imageToGround(imagePt, 0.0);
+        csm::ImageCoord reprojPt =
+            sensorModel.groundToImage(groundPt, 0.0001, &achievedPrecision);
+        EXPECT_NEAR(imagePt.line, reprojPt.line, 0.001) << row << " " << offset << " " << samp;
+        EXPECT_NEAR(imagePt.samp, reprojPt.samp, 0.001) << row << " " << offset << " " << samp;
+      }
+    }
+  }
 }
