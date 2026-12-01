@@ -53,6 +53,7 @@ release.
 - Changed the default log level from `INFO` to `ERROR` so high-volume callers are not stalled by per-call logging in `groundToImage`/`imageToGround`. The level is still overridable with the `USGSCSM_LOG_LEVEL` environment variable. [#514](https://github.com/DOI-USGS/usgscsm/pull/514)
 - The Windows build now produces and installs the `usgscsm` import library alongside `usgscsm.dll`, and `usgscsm_cam_test` links against it. Enabled `WINDOWS_EXPORT_ALL_SYMBOLS` on the `usgscsm` target, and added RUNTIME and ARCHIVE destinations to its install rule, which the previous `LIBRARY`-only tagging omitted on Windows. Unix behavior is unchanged. [#518](https://github.com/DOI-USGS/usgscsm/pull/518)
 - Fixed the SAR model to use the same timing as other models. All other models use the center time and scale all other times around that. [#541](https://github.com/DOI-USGS/usgscsm/pull/541)
+- Fixed Brent root finder omitting a step at the end of each iteration [#544](https://github.com/DOI-USGS/usgscsm/pull/544)
 
 ## [2.1.0] - 2026-06-09
 
