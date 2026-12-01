@@ -657,6 +657,12 @@ double brentRoot(double lowerBound, double upperBound,
       counterPoint = nextPoint;
       counterFunc = nextFunc;
     }
+
+    if (fabs(counterFunc) < fabs(currentFunc)) {
+      std::swap(counterPoint, currentPoint);
+      std::swap(counterFunc, currentFunc);
+    }
+
   } while (++iteration < 30 && fabs(counterPoint - currentPoint) > epsilon);
 
   return nextPoint;
