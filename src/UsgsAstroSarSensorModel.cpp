@@ -1399,7 +1399,7 @@ vector<double> UsgsAstroSarSensorModel::computeGroundPartials(
   double y = groundPt.y;
   double z = groundPt.z;
 
-  double desiredPrecision = 1e-8;
+  double desiredPrecision = 1e-9;
   csm::ImageCoord ipB = groundToImage(groundPt, desiredPrecision);
   csm::ImageCoord ipX = groundToImage(csm::EcefCoord(x + GND_DELTA, y, z), desiredPrecision);
   csm::ImageCoord ipY = groundToImage(csm::EcefCoord(x, y + GND_DELTA, z), desiredPrecision);
