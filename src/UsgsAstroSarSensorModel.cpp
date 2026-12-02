@@ -1399,10 +1399,10 @@ vector<double> UsgsAstroSarSensorModel::computeGroundPartials(
   double y = groundPt.y;
   double z = groundPt.z;
 
-  csm::ImageCoord ipB = groundToImage(groundPt);
-  csm::ImageCoord ipX = groundToImage(csm::EcefCoord(x + GND_DELTA, y, z));
-  csm::ImageCoord ipY = groundToImage(csm::EcefCoord(x, y + GND_DELTA, z));
-  csm::ImageCoord ipZ = groundToImage(csm::EcefCoord(x, y, z + GND_DELTA));
+  csm::ImageCoord ipB = groundToImage(groundPt, 1e-8);
+  csm::ImageCoord ipX = groundToImage(csm::EcefCoord(x + GND_DELTA, y, z), 1e-8);
+  csm::ImageCoord ipY = groundToImage(csm::EcefCoord(x, y + GND_DELTA, z), 1e-8);
+  csm::ImageCoord ipZ = groundToImage(csm::EcefCoord(x, y, z + GND_DELTA), 1e-8);
 
   std::vector<double> partials(6, 0.0);
   partials[0] = (ipX.line - ipB.line) / GND_DELTA;

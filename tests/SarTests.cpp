@@ -162,11 +162,11 @@ TEST_F(SarSensorModel, computeGroundPartials) {
   ASSERT_EQ(partials.size(), 6);
   // Line partials: limited by Doppler root-finding tolerance (0.001)
   EXPECT_REL_NEAR(partials[0], -0.052474804197474141, 1e-8);
-  EXPECT_REL_NEAR(partials[1], -0.015982408764019358, 1e-8);
+  EXPECT_REL_NEAR(partials[1], -0.015982408120400273, 1e-8);
   EXPECT_REL_NEAR(partials[2], -0.12157838065995748,  1e-8);
   // Sample partials: polynomial root-finding converges much tighter
-  EXPECT_REL_NEAR(partials[3], 0.075598918597946374,  1e-8);
-  EXPECT_REL_NEAR(partials[4], 0.16130602180148798,   1e-8);
+  EXPECT_REL_NEAR(partials[3], 0.075598918597946374, 1e-8);
+  EXPECT_REL_NEAR(partials[4], 0.16130602180148798,  1e-8);
   EXPECT_REL_NEAR(partials[5], -0.05387413188076759, 1e-8);
 }
 
