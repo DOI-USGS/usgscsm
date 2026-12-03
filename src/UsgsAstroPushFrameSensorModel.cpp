@@ -733,6 +733,19 @@ csm::ImageCoord UsgsAstroPushFrameSensorModel::groundToImage(
     endDistance = calcFrameDistance(endFramelet, groundPt, adj);
   }
 
+  if (summedFrameletHeight <= 1) {
+    // The secant search can stop one row off. Snap to the row that contains
+    // the computed line, as getImageTime does in imageToGround, so the two
+    // directions invert each other exactly.
+    for (int i = 0; i < 3; i++) {
+      int row = static_cast<int>(std::floor(endDistance + endFramelet + 0.5));
+      row = std::max(0, std::min(numFramelets - 1, row));
+      if (row == endFramelet) break;
+      endFramelet = row;
+      endDistance = calcFrameDistance(endFramelet, groundPt, adj);
+    }
+  }
+
   // Get the focal plane coordinate at that framelet
   double time = getImageTime(csm::ImageCoord(0.5 + summedFrameletHeight * endFramelet, 0.0));
   std::vector<double> focalCoord = computeDetectorView(time, groundPt, adj);
@@ -754,8 +767,15 @@ csm::ImageCoord UsgsAstroPushFrameSensorModel::groundToImage(
   csm::ImageCoord imagePt;
   imagePt.line = (detectorLine + m_detectorLineOrigin - m_startingDetectorLine)
     / m_detectorLineSumming;
-  // Convert from local framelet to full frame line
-  imagePt.line += endFramelet * summedFrameletHeight;
+  if (summedFrameletHeight > 1) {
+    // Convert from local framelet to full frame line. When
+    // summedFrameletHeight <= 1 (degenerate one-row-per-framelet case --
+    // see the matching special case in losToEcf), detectorLine already
+    // came out as the full absolute line (computeDetectorView used the
+    // full-detector calibration), so adding the framelet offset here
+    // would double-count it.
+    imagePt.line += endFramelet * summedFrameletHeight;
+  }
 
   // Adjust for the fact that several lines were removed at the framelet top and bottom
   imagePt.line -= m_numLinesOverlap/2;
@@ -1750,14 +1770,29 @@ void UsgsAstroPushFrameSensorModel::losToEcf(
 
   // Compute the line within the framelet
   int summedFrameletHeight = m_reducedFrameletHeight / m_detectorLineSumming;
-  double frameletLine = std::fmod(line, summedFrameletHeight);
-  if (m_frameletsFlipped) {
-    // TODO: Below may need to subtract 1. Need a testcase where this happens.
-    frameletLine = summedFrameletHeight - frameletLine;
-  }
+  double frameletLine;
+  if (summedFrameletHeight <= 1) {
+    // Degenerate case: each framelet is a single row of a full-height
+    // physical detector (e.g. a rolling-shutter framing camera read out
+    // one row at a time), not a small physical detector that gets reused
+    // across framelets. There is no local framelet window to remap into
+    // here -- fmod(line, 1) would collapse to ~0 for every line, and the
+    // focal-plane ray direction would stop varying with the true detector
+    // row (only per-framelet time would still vary). The calibration
+    // (m_iTransL, m_detectorLineOrigin, etc.) is against the full
+    // detector in this case, so the absolute line is exactly what
+    // computeDistortedFocalPlaneCoordinates needs.
+    frameletLine = line;
+  } else {
+    frameletLine = std::fmod(line, summedFrameletHeight);
+    if (m_frameletsFlipped) {
+      // TODO: Below may need to subtract 1. Need a testcase where this happens.
+      frameletLine = summedFrameletHeight - frameletLine;
+    }
 
-  // Adjust for the fact that several lines were removed at the framelet top and bottom
-  frameletLine += m_numLinesOverlap/2;
+    // Adjust for the fact that several lines were removed at the framelet top and bottom
+    frameletLine += m_numLinesOverlap/2;
+  }
 
   // Compute distorted image coordinates in mm (sample, line on image (pixels)
   // -> focal plane
@@ -2517,6 +2552,24 @@ double UsgsAstroPushFrameSensorModel::calcFrameDistance(int frameletNumber,
 
   // Adjust for the fact that several lines were removed at the framelet top and bottom
   detectorLine -= m_numLinesOverlap/2;
+
+  if (summedFrameletHeight <= 1) {
+    // Degenerate one-row-per-framelet case (see losToEcf): detectorLine is
+    // already the absolute line, so measure the distance to this framelet's
+    // own row, not to the centre of a local framelet window. Otherwise the
+    // search never converges on the right row and groundToImage evaluates
+    // the geometry at the wrong framelet's time. The row is the distorted
+    // one (distortion moves points by several rows at the corners).
+    double distortedX, distortedY;
+    applyDistortion(detectorView[0], detectorView[1], distortedX, distortedY,
+                    m_opticalDistCoeffs, m_focalLength, m_distortionType);
+    detectorLine = (m_iTransL[0] + m_iTransL[1] * distortedX +
+                    m_iTransL[2] * distortedY + m_detectorLineOrigin -
+                    m_startingDetectorLine) / m_detectorLineSumming;
+    double distance = detectorLine - (frameletNumber + 0.5);
+    LOG_INFO("Frame distance of {} lines", distance);
+    return distance;
+  }
 
   // Return distance to center of frame
   LOG_INFO("Frame distance of {} lines", detectorLine - summedFrameletHeight/2.0);
