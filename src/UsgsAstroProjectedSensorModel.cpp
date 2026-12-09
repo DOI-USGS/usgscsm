@@ -353,10 +353,8 @@ UsgsAstroProjectedSensorModel::~UsgsAstroProjectedSensorModel() {
 csm::ImageCoord UsgsAstroProjectedSensorModel::groundToImage(
     const csm::EcefCoord &ground_pt, double desired_precision,
     double *achieved_precision, csm::WarningList *warnings) const {
-  PJ_COORD c_in;
-  c_in.xyz.x = ground_pt.x;
-  c_in.xyz.y = ground_pt.y;
-  c_in.xyz.z = ground_pt.z;
+  // Initialize all four fields, as PROJ reads them all
+  PJ_COORD c_in = proj_coord(ground_pt.x, ground_pt.y, ground_pt.z, 0.0);
   LOG_INFO(
       
       "Ground point {}, {}, {}",
@@ -411,9 +409,8 @@ csm::EcefCoord UsgsAstroProjectedSensorModel::imageToGround(
   LOG_INFO(
       
       "METERS Y: {0:.15f}", meterSamp);
-  PJ_COORD c_in;
-  c_in.xy.x = meterSamp;
-  c_in.xy.y = meterLine;
+  // The third field is the height above the ellipsoid. All four must be set.
+  PJ_COORD c_in = proj_coord(meterSamp, meterLine, height, 0.0);
   PJ_COORD c_out = proj_trans(m_isdProj2ecefProj, PJ_FWD, c_in);
   x = c_out.xyz.x, y = c_out.xyz.y, z = c_out.xyz.z;
   LOG_INFO(
