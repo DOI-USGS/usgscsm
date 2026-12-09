@@ -104,6 +104,11 @@ public:
     UsgsAstroProjectedSensorModel();
     ~UsgsAstroProjectedSensorModel();
 
+    // The model owns raw pointers to the camera and the PROJ objects, so a copy
+    // would free them twice
+    UsgsAstroProjectedSensorModel(const UsgsAstroProjectedSensorModel&) = delete;
+    UsgsAstroProjectedSensorModel& operator=(const UsgsAstroProjectedSensorModel&) = delete;
+
     virtual std::string getModelState() const;
 
     // Set the sensor model based on the input state data
