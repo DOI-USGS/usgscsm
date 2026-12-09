@@ -82,6 +82,8 @@ public:
     PJ *m_isdProj = NULL;
     PJ *m_ecefProj = NULL;
     PJ *m_isdProj2ecefProj = NULL;
+    // The PJ objects above belong to this context, so it must outlive them
+    PJ_CONTEXT *m_projCtx = NULL;
     std::vector<double> m_geoTransform;
     std::string m_projString;
     std::string m_subModelName;

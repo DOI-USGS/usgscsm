@@ -54,6 +54,7 @@ release.
 - The Windows build now produces and installs the `usgscsm` import library alongside `usgscsm.dll`, and `usgscsm_cam_test` links against it. Enabled `WINDOWS_EXPORT_ALL_SYMBOLS` on the `usgscsm` target, and added RUNTIME and ARCHIVE destinations to its install rule, which the previous `LIBRARY`-only tagging omitted on Windows. Unix behavior is unchanged. [#518](https://github.com/DOI-USGS/usgscsm/pull/518)
 - Fixed the SAR model to use the same timing as other models. All other models use the center time and scale all other times around that. [#541](https://github.com/DOI-USGS/usgscsm/pull/541)
 - Fixed Brent root finder omitting a step at the end of each iteration [#544](https://github.com/DOI-USGS/usgscsm/pull/544)
+- Fixed a use-after-free in the projected sensor model. The PROJ context was destroyed right after the transforms were created, while they still referenced it, so later coordinate transforms read freed memory. This made `MarsProjectedSensorModel.ProximateImageLocus` fail intermittently with NaN on macOS Intel. The context is now kept for the lifetime of the model. [#548](https://github.com/DOI-USGS/usgscsm/pull/548)
 
 ## [2.1.0] - 2026-06-09
 

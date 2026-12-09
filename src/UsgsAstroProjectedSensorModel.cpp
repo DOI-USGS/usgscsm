@@ -164,7 +164,8 @@ void UsgsAstroProjectedSensorModel::populateModel(const VariantMap& state) {
   m_geoTransform = state.get<std::vector<double>>("m_geoTransform");
   m_projString = state.get<std::string>("m_projString");
 
-  PJ_CONTEXT *C = proj_context_create();
+  m_projCtx = proj_context_create();
+  PJ_CONTEXT *C = m_projCtx;
 
 #ifdef USGSCSM_EMBED_PROJ_DB
   // Serve proj.db from the copy embedded in the plugin, so no loose file or
@@ -203,8 +204,6 @@ void UsgsAstroProjectedSensorModel::populateModel(const VariantMap& state) {
     m_isdProj2ecefProj =
         proj_create_crs_to_crs_from_pj(C, m_isdProj, m_ecefProj, 0, 0);
   }
-
-  proj_context_destroy(C);
 
   LOG_INFO(
       
@@ -308,10 +307,14 @@ void UsgsAstroProjectedSensorModel::reset() {
   if (m_isdProj2ecefProj) {
     proj_destroy(m_isdProj2ecefProj);
   }
+  if (m_projCtx) {
+    proj_context_destroy(m_projCtx);
+  }
   m_camera = NULL;
   m_isdProj = NULL;
   m_ecefProj = NULL;
   m_isdProj2ecefProj = NULL;
+  m_projCtx = NULL;
 }
 
 //*****************************************************************************
@@ -334,6 +337,9 @@ UsgsAstroProjectedSensorModel::~UsgsAstroProjectedSensorModel() {
   }
   if (m_isdProj2ecefProj) {
     proj_destroy(m_isdProj2ecefProj);
+  }
+  if (m_projCtx) {
+    proj_context_destroy(m_projCtx);
   }
 }
 
