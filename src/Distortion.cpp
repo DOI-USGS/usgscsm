@@ -470,6 +470,44 @@ void removeDistortion(double dx, double dy, double &ux, double &uy,
                        "removeDistortion");
       break;
 
+    // Themis IR distortion model.
+    // Ported from ISIS ThemisIrDistortionMap::SetFocalPlane
+    case THEMISIR: {
+      if (opticalDistCoeffs.size() != 3) {
+        csm::Error::ErrorType errorType = csm::Error::INDEX_OUT_OF_RANGE;
+        std::string message =
+            "Distortion coefficients for THEMIS IR must be of size 3 (k, alpha1, alpha2), "
+            "current size: " +
+            std::to_string(opticalDistCoeffs.size());
+        throw csm::Error(errorType, message, "removeDistortion");
+      }
+      double k = opticalDistCoeffs[0];
+      double alpha1 = opticalDistCoeffs[1];
+      double alpha2 = opticalDistCoeffs[2];
+
+      ux = dx / k;
+
+      double radical = (1.0 + alpha1) * (1.0 + alpha1) + 4.0 * alpha2 * dy;
+      if (radical < 0.0) {
+        csm::Error::ErrorType errorType = csm::Error::ALGORITHM;
+        std::string message =
+            "Unable to remove distortion for THEMIS IR. Negative radical at focal plane "
+            "position " + std::to_string(dy);
+        throw csm::Error(errorType, message, "removeDistortion");
+      }
+      double sqrtRadical = sqrt(radical);
+      double denom = 1.0 + alpha1 + sqrtRadical;
+      if (denom == 0.0) {
+        csm::Error::ErrorType errorType = csm::Error::ALGORITHM;
+        std::string message =
+            "Unable to remove distortion for THEMIS IR. Zero denominator at focal plane "
+            "position " + std::to_string(dy);
+        throw csm::Error(errorType, message, "removeDistortion");
+      }
+      uy = 2.0 * dy / denom;
+      return;
+    } break;
+
     // Throw on an unrecognized distortion type instead of silently ignoring it.
     default:
       throw csm::Error(csm::Error::UNSUPPORTED_FUNCTION,
@@ -862,6 +900,27 @@ void applyDistortion(double ux, double uy, double &dx, double &dy,
                        "LUNARORBITER distortion is not implemented.",
                        "applyDistortion");
       break;
+
+    // THEMIS IR distortion model.
+    // Ported from ISIS ThemisIrDistortionMap::SetUndistortedFocalPlane.
+    case THEMISIR: {
+      if (opticalDistCoeffs.size() != 3) {
+        csm::Error::ErrorType errorType = csm::Error::INDEX_OUT_OF_RANGE;
+        std::string message =
+            "Distortion coefficients for THEMIS IR must be of size 3 (k, alpha1, alpha2), "
+            "current size: " +
+            std::to_string(opticalDistCoeffs.size());
+        throw csm::Error(errorType, message, "applyDistortion");
+      }
+      double k = opticalDistCoeffs[0];
+      double alpha1 = opticalDistCoeffs[1];
+      double alpha2 = opticalDistCoeffs[2];
+
+      dx = ux * k;
+
+      dy = uy + alpha1 * uy + alpha2 * uy * uy;
+      return;
+    } break;
 
     // Throw on an unrecognized distortion type instead of silently ignoring it.
     default:
