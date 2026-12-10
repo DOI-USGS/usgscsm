@@ -1886,6 +1886,8 @@ DistortionType getDistortionModel(json isd, csm::WarningList *list) {
     return DistortionType::KPLOSHADOWCAM;
   } else if (distortion.compare("cassis") == 0) {
     return DistortionType::CASSIS;
+  } else if (distortion.compare("themisir") == 0) {
+    return DistortionType::THEMISIR;
   }
 
   // Throw on an unknown distortion model rather than silently defaulting to
@@ -2165,6 +2167,33 @@ std::vector<double> getDistortionCoeffs(json isd, csm::WarningList *list) {
               "Utilities::getDistortion()"));
         }
         coefficients = std::vector<double>(36, 0.0);
+      }
+    } break;
+    case DistortionType::THEMISIR: {
+      try {
+        double k = isd.at("optical_distortion")
+                      .at("themisir")
+                      .at("p_k")
+                      .get<double>();
+        double alpha1 = isd.at("optical_distortion")
+                           .at("themisir")
+                           .at("p_alpha1")
+                           .get<double>();
+        double alpha2 = isd.at("optical_distortion")
+                           .at("themisir")
+                           .at("p_alpha2")
+                           .get<double>();
+
+        coefficients = {k, alpha1, alpha2};
+        return coefficients;
+      } catch (...) {
+        if (list) {
+          list->push_back(csm::Warning(
+              csm::Warning::DATA_NOT_AVAILABLE,
+              "Could not parse the THEMIS IR distortion model coefficients.",
+              "Utilities::getDistortion()"));
+        }
+        coefficients = std::vector<double>{1.0, 0.0, 0.0};
       }
     } break;
   }
