@@ -604,3 +604,46 @@ TEST(LunarOrbiter, removeThrows) {
                                 DistortionType::LUNARORBITER, 1e-7),
                csm::Error);
 }
+
+static const std::vector<double> themisIrCoeffs = {0.996005, 0.00447623, 0.00107556};
+
+TEST(ThemisIr, removeDistortion) {
+  double ux, uy;
+  removeDistortion(10.0, 10.0, ux, uy, themisIrCoeffs, 1000.0, DistortionType::THEMISIR, 1e-10);
+  EXPECT_NEAR(ux, 10.0 / 0.996005, 1e-9);
+  EXPECT_NEAR(uy, 10.044478588638146, 1e-9);
+}
+
+TEST(ThemisIr, applyDistortion) {
+  double dx, dy;
+  applyDistortion(10.0, 10.0, dx, dy, themisIrCoeffs, 1000.0, DistortionType::THEMISIR, 1e-7, 1e-10);
+  EXPECT_NEAR(dx, 10.0 * 0.996005, 1e-9);
+  EXPECT_NEAR(dy, 10.0 + 0.00447623 * 10.0 + 0.00107556 * 10.0 * 10.0, 1e-9);
+}
+
+TEST(ThemisIr, roundTripApplyRemove) {
+  double dx, dy;
+  applyDistortion(15.0, 20.0, dx, dy, themisIrCoeffs, 1000.0, DistortionType::THEMISIR, 1e-7, 1e-10);
+
+  double ux_final, uy_final;
+  removeDistortion(dx, dy, ux_final, uy_final, themisIrCoeffs, 1000.0, DistortionType::THEMISIR, 1e-10);
+
+  EXPECT_NEAR(15.0, ux_final, 1e-6);
+  EXPECT_NEAR(20.0, uy_final, 1e-6);
+}
+
+TEST(ThemisIr, wrongCoefficientCountApply) {
+  double dx, dy;
+  std::vector<double> badCoeffs = {0.996005, 0.00447623};
+  EXPECT_THROW(applyDistortion(10.0, 10.0, dx, dy, badCoeffs, 1000.0,
+                               DistortionType::THEMISIR, 1e-7),
+               csm::Error);
+}
+
+TEST(ThemisIr, wrongCoefficientCountRemove) {
+  double ux, uy;
+  std::vector<double> badCoeffs = {0.996005}; 
+  EXPECT_THROW(removeDistortion(10.0, 10.0, ux, uy, badCoeffs, 1000.0,
+                                DistortionType::THEMISIR, 1e-7),
+               csm::Error);
+}
