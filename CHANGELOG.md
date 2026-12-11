@@ -37,6 +37,7 @@ release.
 
 ### Added
 - Support for instantiating models from STARDS state files, including remote reads over HTTP (`/vsicurl/`) and S3 (`/vsis3/`) on native builds; the WASM build is local-file only, since a browser sandbox cannot use the remote paths. Turn it off with `-DUSGSCSM_ENABLE_STARDS=OFF`. [#528](https://github.com/DOI-USGS/usgscsm/pull/528)
+- A `JUNOCAM` distortion type implementing the JunoCam radial optical distortion, matching ISIS `JunoDistortionMap`: the undistorted-to-distorted map is `distorted = undistorted * (1 + k0 + k1*r^2 + k2*r^4)` (with the distorted-to-undistorted direction solved iteratively, like `DAWNFC`). Wired into the json-name and coefficient-extraction dispatch. Pairs with the ALE JunoCam driver, which emits the coefficients in focal-plane units. [#547](https://github.com/DOI-USGS/usgscsm/pull/547)
 - A `CASSIS` distortion type implementing the TGO CaSSIS rational ratio-of-quadratics distortion model, matching ISIS `TgoCassisDistortionMap`, with the json-name, ALE integer-enum, and coefficient-extraction dispatch wired in. Pairs with the ALE TGO CaSSIS driver. [#512](https://github.com/DOI-USGS/usgscsm/pull/512)
 
 ### Changed

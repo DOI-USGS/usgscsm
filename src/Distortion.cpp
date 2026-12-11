@@ -351,6 +351,50 @@ void removeDistortion(double dx, double dy, double &ux, double &uy,
       uy = guess_uy;
     } break;
 
+    // The JunoCam distortion model is "reversed" like DAWNFC: its closed-form
+    // maps undistorted to distorted (applyDistortion), so here the undistorted
+    // coordinate is solved for iteratively. This mirrors the ISIS
+    // JunoDistortionMap::SetFocalPlane fixed-point iteration exactly, where
+    //   distorted = undistorted * (1 + k0 + k1*r^2 + k2*r^4)
+    // with r^2 the squared radius of the undistorted point. The coefficients
+    // are given in focal-plane units (the raw INS<ikid>_DISTORTION_K* pixel
+    // coefficients scaled by the pixel pitch, as ISIS does).
+    case JUNOCAM: {
+      if (opticalDistCoeffs.size() != 3) {
+        csm::Error::ErrorType errorType = csm::Error::INDEX_OUT_OF_RANGE;
+        std::string message =
+            "Distortion coefficients for JunoCam must be of size 3, "
+            "current size: " +
+            std::to_string(opticalDistCoeffs.size());
+        std::string function = "removeDistortion";
+        throw csm::Error(errorType, message, function);
+      }
+
+      double k0 = opticalDistCoeffs[0];
+      double k1 = opticalDistCoeffs[1];
+      double k2 = opticalDistCoeffs[2];
+
+      double r2 = dx * dx + dy * dy;
+      double uxEstimate = dx, uyEstimate = dy;
+      double uxPrev = dx, uyPrev = dy;
+      int maxIterations = 20;
+      for (int i = 0; i < maxIterations; i++) {
+        double dr = k0 + k1 * r2 + k2 * r2 * r2;
+        uxEstimate = dx - uxEstimate * dr;
+        uyEstimate = dy - uyEstimate * dr;
+        if (fabs(uxEstimate - uxPrev) < tolerance &&
+            fabs(uyEstimate - uyPrev) < tolerance) {
+          break;
+        }
+        r2 = uxEstimate * uxEstimate + uyEstimate * uyEstimate;
+        uxPrev = uxEstimate;
+        uyPrev = uyEstimate;
+      }
+
+      ux = uxEstimate;
+      uy = uyEstimate;
+    } break;
+
     // LROLROCNAC
     case LROLROCNAC: {
       if (opticalDistCoeffs.size() != 1) {
@@ -641,6 +685,30 @@ void applyDistortion(double ux, double uy, double &dx, double &dy,
 
       dx = ux * (1.0 + opticalDistCoeffs[0] * r2);
       dy = uy * (1.0 + opticalDistCoeffs[0] * r2);
+    } break;
+
+    // JunoCam closed-form undistorted-to-distorted map, mirroring the ISIS
+    // JunoDistortionMap::SetUndistortedFocalPlane:
+    //   distorted = undistorted * (1 + k0 + k1*r^2 + k2*r^4)
+    // with r^2 the squared radius of the undistorted point. Coefficients are in
+    // focal-plane units (the raw INS<ikid>_DISTORTION_K* pixel coefficients
+    // scaled by the pixel pitch, as ISIS does).
+    case JUNOCAM: {
+      if (opticalDistCoeffs.size() != 3) {
+        csm::Error::ErrorType errorType = csm::Error::INDEX_OUT_OF_RANGE;
+        std::string message =
+            "Distortion coefficients for JunoCam must be of size 3, "
+            "current size: " +
+            std::to_string(opticalDistCoeffs.size());
+        std::string function = "applyDistortion";
+        throw csm::Error(errorType, message, function);
+      }
+
+      double r2 = ux * ux + uy * uy;
+      double dr = 1.0 + opticalDistCoeffs[0] + opticalDistCoeffs[1] * r2 +
+                  opticalDistCoeffs[2] * r2 * r2;
+      dx = ux * dr;
+      dy = uy * dr;
     } break;
 
     // The LRO LROC NAC distortion model uses an iterative approach to go from
