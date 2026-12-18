@@ -604,3 +604,169 @@ TEST(LunarOrbiter, removeThrows) {
                                 DistortionType::LUNARORBITER, 1e-7),
                csm::Error);
 }
+
+// LEGENDRE tests - New Horizons MVIC distortion model
+// Using small test coefficients for verification
+static std::vector<double> legendreCoeffs() {
+  std::vector<double> coeffs(42, 0.0);
+  // X coefficients (20) - small values for testing
+  coeffs[0] = 0.001;   // P_0(x)*P_1(y)
+  coeffs[1] = 0.0005;  // P_1(x)*P_0(y)
+  coeffs[2] = 0.0002;  // P_0(x)*P_2(y)
+
+  // Y coefficients (20) starting at index 20
+  coeffs[20] = 0.0008; // P_0(x)*P_1(y)
+  coeffs[21] = 0.0003; // P_1(x)*P_0(y)
+  coeffs[22] = 0.0001; // P_0(x)*P_2(y)
+
+  // Focal plane bounds (MVIC defaults)
+  coeffs[40] = 32.5;   // focalPlaneHalfX
+  coeffs[41] = 0.832;  // focalPlaneHalfY
+
+  return coeffs;
+}
+
+// Test with zero coefficients - should be identity transform
+TEST(Legendre, zeroCoefficients) {
+  std::vector<double> coeffs(42, 0.0);
+  coeffs[40] = 32.5;   // focalPlaneHalfX
+  coeffs[41] = 0.832;  // focalPlaneHalfY
+
+  double ux, uy;
+  // With zero distortion, output should equal input
+  removeDistortion(10.0, 0.5, ux, uy, coeffs, 1000.0, DistortionType::LEGENDRE, 1e-10);
+  EXPECT_NEAR(ux, 10.0, 1e-9);
+  EXPECT_NEAR(uy, 0.5, 1e-9);
+
+  double dx, dy;
+  applyDistortion(10.0, 0.5, dx, dy, coeffs, 1000.0, DistortionType::LEGENDRE, 1e-7, 1e-10);
+  EXPECT_NEAR(dx, 10.0, 1e-9);
+  EXPECT_NEAR(dy, 0.5, 1e-9);
+}
+
+TEST(Legendre, removeDistortion) {
+  double ux, uy;
+  auto coeffs = legendreCoeffs();
+  removeDistortion(5.0, 0.5, ux, uy, coeffs, 1000.0, DistortionType::LEGENDRE, 1e-10);
+  // With small distortion coefficients, output should be close to input
+  EXPECT_NEAR(ux, 5.0, 0.01);
+  EXPECT_NEAR(uy, 0.5, 0.001);
+}
+
+TEST(Legendre, applyDistortion) {
+  double dx, dy;
+  auto coeffs = legendreCoeffs();
+  applyDistortion(5.0, 0.5, dx, dy, coeffs, 1000.0, DistortionType::LEGENDRE, 1e-7, 1e-10);
+  // With small distortion coefficients, output should be close to input
+  EXPECT_NEAR(dx, 5.0, 0.01);
+  EXPECT_NEAR(dy, 0.5, 0.001);
+}
+
+TEST(Legendre, roundTripApplyRemove) {
+  double dx, dy;
+  auto coeffs = legendreCoeffs();
+  applyDistortion(10.0, 0.4, dx, dy, coeffs, 1000.0, DistortionType::LEGENDRE, 1e-7, 1e-10);
+
+  double ux_final, uy_final;
+  removeDistortion(dx, dy, ux_final, uy_final, coeffs, 1000.0, DistortionType::LEGENDRE, 1e-10);
+
+  EXPECT_NEAR(10.0, ux_final, 1e-6);
+  EXPECT_NEAR(0.4, uy_final, 1e-6);
+}
+
+TEST(Legendre, outsideBounds) {
+  double ux, uy;
+  auto coeffs = legendreCoeffs();
+  // Test point outside focal plane bounds - should return unchanged
+  removeDistortion(50.0, 50.0, ux, uy, coeffs, 1000.0, DistortionType::LEGENDRE, 1e-10);
+  EXPECT_EQ(ux, 50.0);
+  EXPECT_EQ(uy, 50.0);
+}
+
+TEST(Legendre, wrongCoefficientCount) {
+  double ux, uy;
+  std::vector<double> badCoeffs(40, 0.0); // Only 40 coefficients
+  EXPECT_THROW(removeDistortion(10.0, 10.0, ux, uy, badCoeffs, 1000.0,
+                                DistortionType::LEGENDRE, 1e-7),
+               csm::Error);
+}
+
+TEST(LegendreMapping, stringToEnum) {
+  nlohmann::json isd;
+  std::vector<double> xCoeffs(20, 0.0);
+  std::vector<double> yCoeffs(20, 0.0);
+  isd["optical_distortion"]["legendre"]["x_coefficients"] = xCoeffs;
+  isd["optical_distortion"]["legendre"]["y_coefficients"] = yCoeffs;
+  EXPECT_EQ(getDistortionModel(isd), DistortionType::LEGENDRE);
+}
+
+// Test with real MVIC coefficients from INS-98900 in mvicAddendum003.ti
+TEST(Legendre, realMvicCoefficients) {
+  std::vector<double> coeffs(42, 0.0);
+
+  // Real X coefficients from NAIF kernel (in units of 1e-5)
+  coeffs[0] = -2.184e-05;   // P_0(x)*P_1(y)
+  coeffs[1] = 32.911e-05;   // P_1(x)*P_0(y)
+  coeffs[2] = -0.243e-05;   // P_0(x)*P_2(y)
+  coeffs[3] = 7.444e-05;    // P_1(x)*P_1(y)
+  coeffs[4] = -19.201e-05;  // P_2(x)*P_0(y)
+  coeffs[5] = -0.218e-05;   // P_0(x)*P_3(y)
+  coeffs[6] = 0.686e-05;    // P_1(x)*P_2(y)
+  coeffs[7] = -0.502e-05;   // P_2(x)*P_1(y)
+  coeffs[8] = -144.410e-05; // P_3(x)*P_0(y)
+  coeffs[9] = 0.662e-05;    // P_0(x)*P_4(y)
+  coeffs[10] = -0.194e-05;  // P_1(x)*P_3(y)
+  coeffs[11] = 0.537e-05;   // P_2(x)*P_2(y)
+  coeffs[12] = -0.843e-05;  // P_3(x)*P_1(y)
+  coeffs[13] = 0.201e-05;   // P_4(x)*P_0(y)
+  coeffs[14] = -0.289e-05;  // P_0(x)*P_5(y)
+  coeffs[15] = -0.153e-05;  // P_1(x)*P_4(y)
+  coeffs[16] = -0.209e-05;  // P_2(x)*P_3(y)
+  coeffs[17] = -0.067e-05;  // P_3(x)*P_2(y)
+  coeffs[18] = -0.490e-05;  // P_4(x)*P_1(y)
+  coeffs[19] = -12.455e-05; // P_5(x)*P_0(y)
+
+  // Real Y coefficients from NAIF kernel (in units of 1e-5)
+  coeffs[20] = 194.590e-05;  // P_0(x)*P_1(y)
+  coeffs[21] = 169.360e-05;  // P_1(x)*P_0(y)
+  coeffs[22] = 1.100e-05;    // P_0(x)*P_2(y)
+  coeffs[23] = -3.500e-05;   // P_1(x)*P_1(y)
+  coeffs[24] = 609.640e-05;  // P_2(x)*P_0(y)
+  coeffs[25] = -4.300e-05;   // P_0(x)*P_3(y)
+  coeffs[26] = 0.400e-05;    // P_1(x)*P_2(y)
+  coeffs[27] = -287.100e-05; // P_2(x)*P_1(y)
+  coeffs[28] = -114.900e-05; // P_3(x)*P_0(y)
+  coeffs[29] = -5.100e-05;   // P_0(x)*P_4(y)
+  coeffs[30] = 33.600e-05;   // P_1(x)*P_3(y)
+  coeffs[31] = -41.400e-05;  // P_2(x)*P_2(y)
+  coeffs[32] = -38.800e-05;  // P_3(x)*P_1(y)
+  coeffs[33] = -122.500e-05; // P_4(x)*P_0(y)
+  coeffs[34] = 37.300e-05;   // P_0(x)*P_5(y)
+  coeffs[35] = 41.500e-05;   // P_1(x)*P_4(y)
+  coeffs[36] = 4.500e-05;    // P_2(x)*P_3(y)
+  coeffs[37] = 11.300e-05;   // P_3(x)*P_2(y)
+  coeffs[38] = -60.000e-05;  // P_4(x)*P_1(y)
+  coeffs[39] = 40.900e-05;   // P_5(x)*P_0(y)
+
+  // MVIC focal plane bounds from ISIS code
+  coeffs[40] = 32.5;   // focalPlaneHalfX (mm)
+  coeffs[41] = 0.832;  // focalPlaneHalfY (mm)
+
+  // Test a point within the detector
+  double ux, uy;
+  double testX = 10.0;  // mm
+  double testY = 0.4;   // mm
+
+  removeDistortion(testX, testY, ux, uy, coeffs, 1000.0, DistortionType::LEGENDRE, 1e-10);
+
+  // With real distortion, results should differ from input
+  // The distortion is small but measurable
+  EXPECT_NE(ux, testX);
+  EXPECT_NE(uy, testY);
+
+  // Round-trip test: apply then remove should get back to original
+  double dx, dy;
+  applyDistortion(ux, uy, dx, dy, coeffs, 1000.0, DistortionType::LEGENDRE, 1e-7, 1e-10);
+  EXPECT_NEAR(dx, testX, 1e-6);
+  EXPECT_NEAR(dy, testY, 1e-6);
+}
