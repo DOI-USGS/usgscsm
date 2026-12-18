@@ -812,51 +812,22 @@ csm::ImageCoord UsgsAstroLsSensorModel::groundToImage(
       "Initial Line Error: {}, {}",
       lineErr0, lineErr1);
 
-  auto secantSearch = [&]() {
-    int count = 0;
-    while (std::abs(lineErr1) > desiredPrecision && ++count < 15) {
-
-      if (lineErr1 == lineErr0)
-        break; // avoid division by 0
-
-      // Secant method update
-      // https://en.wikipedia.org/wiki/Secant_method
-      double t2 = t1 - lineErr1 * (t1 - t0) / (lineErr1 - lineErr0);
-      double lineErr2 = calcDetectorLineErr(t2, approxPt, groundPt, adj);
-
-      // Update for the next step
-      t0 = t1; lineErr0 = lineErr1;
-      t1 = t2; lineErr1 = lineErr2;
-      LOG_TRACE(
-          "{} Line Error and (t0, t1): {}, {}, {}, {}",
-          count, lineErr0, lineErr1, t0, t1);
-    }
-  };
-  secantSearch();
+  secantLineSearch(approxPt, groundPt, adj, desiredPrecision, t0, lineErr0,
+                   t1, lineErr1);
 
   // For a long image the projective approximation can be poor. Then the
-  // search may not converge, or may converge to a spurious solution far
-  // outside the image. In that case restart it from the line, among a coarse
-  // set of lines spanning the image, with the smallest line error.
+  // search may fail, or converge to a spurious solution far outside the
+  // image. In that case restart it from the line, among a coarse set of lines
+  // spanning the image, with the smallest line error.
   double foundLine = approxPt.line + t1;
-  if (std::abs(lineErr1) > desiredPrecision || foundLine < -m_nLines ||
+  if (std::abs(lineErr1) > 1.0 || foundLine < -m_nLines ||
       foundLine > 2.0 * m_nLines) {
     LOG_TRACE("Restarting the line search from a coarse set of lines");
-    int numLines = 20;
-    double bestT = 0.0, bestErr = std::numeric_limits<double>::max();
-    for (int k = 0; k <= numLines; k++) {
-      double t = k * double(m_nLines) / numLines - approxPt.line;
-      double err = calcDetectorLineErr(t, approxPt, groundPt, adj);
-      if (std::abs(err) < std::abs(bestErr)) {
-        bestErr = err;
-        bestT = t;
-      }
-    }
-    t0 = bestT;
-    lineErr0 = bestErr;
-    t1 = bestT + 0.1;
+    coarseLineSearch(approxPt, groundPt, adj, t0, lineErr0);
+    t1 = t0 + 0.1;
     lineErr1 = calcDetectorLineErr(t1, approxPt, groundPt, adj);
-    secantSearch();
+    secantLineSearch(approxPt, groundPt, adj, desiredPrecision, t0, lineErr0,
+                     t1, lineErr1);
   }
 
   // Update the line with the found value
@@ -3239,6 +3210,60 @@ csm::EcefVector UsgsAstroLsSensorModel::getSunPosition(
  * 
  * @return The calculated line error.
  */
+/**
+ * @brief Secant method search for the line that views a ground point.
+ *
+ * @description Finds the root of calcDetectorLineErr() with the secant method,
+ * starting from the offsets t0 and t1 (relative to approxPt.line) and their
+ * line errors. On return, t1 and lineErr1 hold the last estimate.
+ */
+void UsgsAstroLsSensorModel::secantLineSearch(
+    csm::ImageCoord const& approxPt, const csm::EcefCoord& groundPt,
+    const std::vector<double>& adj, double desiredPrecision, double& t0,
+    double& lineErr0, double& t1, double& lineErr1) const {
+  int count = 0;
+  while (std::abs(lineErr1) > desiredPrecision && ++count < 15) {
+
+    if (lineErr1 == lineErr0)
+      break; // avoid division by 0
+
+    // Secant method update
+    // https://en.wikipedia.org/wiki/Secant_method
+    double t2 = t1 - lineErr1 * (t1 - t0) / (lineErr1 - lineErr0);
+    double lineErr2 = calcDetectorLineErr(t2, approxPt, groundPt, adj);
+
+    // Update for the next step
+    t0 = t1; lineErr0 = lineErr1;
+    t1 = t2; lineErr1 = lineErr2;
+    LOG_TRACE(
+        "{} Line Error and (t0, t1): {}, {}, {}, {}",
+        count, lineErr0, lineErr1, t0, t1);
+  }
+}
+
+/**
+ * @brief Coarse search for a starting line for the secant method.
+ *
+ * @description Evaluates calcDetectorLineErr() at a set of lines spanning the
+ * image, and returns the offset (relative to approxPt.line) with the smallest
+ * line error, and that error.
+ */
+void UsgsAstroLsSensorModel::coarseLineSearch(
+    csm::ImageCoord const& approxPt, const csm::EcefCoord& groundPt,
+    const std::vector<double>& adj, double& bestT, double& bestErr) const {
+  int numLines = 20;
+  bestT = 0.0;
+  bestErr = std::numeric_limits<double>::max();
+  for (int k = 0; k <= numLines; k++) {
+    double t = k * double(m_nLines) / numLines - approxPt.line;
+    double err = calcDetectorLineErr(t, approxPt, groundPt, adj);
+    if (std::abs(err) < std::abs(bestErr)) {
+      bestErr = err;
+      bestT = t;
+    }
+  }
+}
+
 double UsgsAstroLsSensorModel::calcDetectorLineErr(double t, csm::ImageCoord const& approxPt,
                                                    const csm::EcefCoord& groundPt,
                                                    const std::vector<double>& adj) const {
