@@ -292,6 +292,56 @@ TEST(JunoCam, testZeroCoeffs) {
   EXPECT_NEAR(ry, 3.0, 1e-8);
 }
 
+// The Chandrayaan-1 M3 coefficients from the ISIS addendum m3Addendum005.ti:
+// PP, OD_K, and DECENTER. Focal-plane coordinates are in mm.
+static std::vector<double> m3Coeffs() {
+  return {0.0, 0.0, 0.000379921103637315, 0.000213226448051461,
+          -4.01862878758592E-08, 0.004047, -0.000005};
+}
+
+// The removal must match the ISIS closed form.
+TEST(Chandrayaan1M3, testRemove) {
+  double dx = -0.64, dy = 8.0;
+  double ux, uy;
+  std::vector<double> c = m3Coeffs();
+  removeDistortion(dx, dy, ux, uy, c, 39.63, DistortionType::CHANDRAYAAN1M3);
+
+  double rr = dx * dx + dy * dy;
+  double dr = c[2] + c[3] * rr + c[4] * rr * rr;
+  double ex = dx + dx * dr + c[5] * (rr + 2.0 * dx * dx) + 2.0 * c[6] * dx * dy;
+  double ey = dy + dy * dr + 2.0 * c[5] * dx * dy + c[6] * (rr + 2.0 * dy * dy);
+  EXPECT_NEAR(ux, ex, 1e-12);
+  EXPECT_NEAR(uy, ey, 1e-12);
+}
+
+// Applying then removing the distortion must return the original point.
+TEST(Chandrayaan1M3, testRoundTrip) {
+  double tolerance = 1e-10;
+  std::vector<double> c = m3Coeffs();
+  for (double uy = -8.0; uy <= 8.0; uy += 2.0) {
+    double ux = -0.64, dx, dy, rx, ry;
+    applyDistortion(ux, uy, dx, dy, c, 39.63, DistortionType::CHANDRAYAAN1M3,
+                    tolerance, tolerance);
+    removeDistortion(dx, dy, rx, ry, c, 39.63, DistortionType::CHANDRAYAAN1M3,
+                     tolerance);
+    EXPECT_NEAR(rx, ux, 1e-8);
+    EXPECT_NEAR(ry, uy, 1e-8);
+  }
+}
+
+// Zero coefficients must be the identity in both directions.
+TEST(Chandrayaan1M3, testZeroCoeffs) {
+  double dx, dy, rx, ry;
+  std::vector<double> c(7, 0.0);
+  applyDistortion(7.0, 3.0, dx, dy, c, 39.63, DistortionType::CHANDRAYAAN1M3,
+                  1e-8, 1e-8);
+  removeDistortion(7.0, 3.0, rx, ry, c, 39.63, DistortionType::CHANDRAYAAN1M3);
+  EXPECT_NEAR(dx, 7.0, 1e-8);
+  EXPECT_NEAR(dy, 3.0, 1e-8);
+  EXPECT_NEAR(rx, 7.0, 1e-8);
+  EXPECT_NEAR(ry, 3.0, 1e-8);
+}
+
 TEST(KaguyaLism, testRemoveCoeffs) {
   csm::ImageCoord imagePt(1.0, 1.0);
 

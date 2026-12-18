@@ -31,6 +31,7 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
 #include <float.h>
 #include <math.h>
 #include <algorithm>
+#include <limits>
 #include <iostream>
 #include <sstream>
 
@@ -803,7 +804,6 @@ csm::ImageCoord UsgsAstroLsSensorModel::groundToImage(
   // Search for the (line, sample) coordinate that views a given
   // ground point. Set this up as a root-finding problem and use the
   // secant method.
-  int count = 0;
   double t0 = 0.0;
   double lineErr0 = calcDetectorLineErr(t0, approxPt, groundPt, adj);
   double t1 = 0.1;
@@ -811,22 +811,52 @@ csm::ImageCoord UsgsAstroLsSensorModel::groundToImage(
   LOG_TRACE(
       "Initial Line Error: {}, {}",
       lineErr0, lineErr1);
-  while (std::abs(lineErr1) > desiredPrecision && ++count < 15) {
 
-    if (lineErr1 == lineErr0)
-      break; // avoid division by 0
+  auto secantSearch = [&]() {
+    int count = 0;
+    while (std::abs(lineErr1) > desiredPrecision && ++count < 15) {
 
-    // Secant method update
-    // https://en.wikipedia.org/wiki/Secant_method
-    double t2 = t1 - lineErr1 * (t1 - t0) / (lineErr1 - lineErr0);
-    double lineErr2 = calcDetectorLineErr(t2, approxPt, groundPt, adj);
+      if (lineErr1 == lineErr0)
+        break; // avoid division by 0
 
-    // Update for the next step
-    t0 = t1; lineErr0 = lineErr1;
-    t1 = t2; lineErr1 = lineErr2;
-    LOG_TRACE(
-        "{} Line Error and (t0, t1): {}, {}, {}, {}",
-        count, lineErr0, lineErr1, t0, t1);
+      // Secant method update
+      // https://en.wikipedia.org/wiki/Secant_method
+      double t2 = t1 - lineErr1 * (t1 - t0) / (lineErr1 - lineErr0);
+      double lineErr2 = calcDetectorLineErr(t2, approxPt, groundPt, adj);
+
+      // Update for the next step
+      t0 = t1; lineErr0 = lineErr1;
+      t1 = t2; lineErr1 = lineErr2;
+      LOG_TRACE(
+          "{} Line Error and (t0, t1): {}, {}, {}, {}",
+          count, lineErr0, lineErr1, t0, t1);
+    }
+  };
+  secantSearch();
+
+  // For a long image the projective approximation can be poor. Then the
+  // search may not converge, or may converge to a spurious solution far
+  // outside the image. In that case restart it from the line, among a coarse
+  // set of lines spanning the image, with the smallest line error.
+  double foundLine = approxPt.line + t1;
+  if (std::abs(lineErr1) > desiredPrecision || foundLine < -m_nLines ||
+      foundLine > 2.0 * m_nLines) {
+    LOG_TRACE("Restarting the line search from a coarse set of lines");
+    int numLines = 20;
+    double bestT = 0.0, bestErr = std::numeric_limits<double>::max();
+    for (int k = 0; k <= numLines; k++) {
+      double t = k * double(m_nLines) / numLines - approxPt.line;
+      double err = calcDetectorLineErr(t, approxPt, groundPt, adj);
+      if (std::abs(err) < std::abs(bestErr)) {
+        bestErr = err;
+        bestT = t;
+      }
+    }
+    t0 = bestT;
+    lineErr0 = bestErr;
+    t1 = bestT + 0.1;
+    lineErr1 = calcDetectorLineErr(t1, approxPt, groundPt, adj);
+    secantSearch();
   }
 
   // Update the line with the found value

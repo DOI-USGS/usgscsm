@@ -395,6 +395,36 @@ void removeDistortion(double dx, double dy, double &ux, double &uy,
       uy = uyEstimate;
     } break;
 
+    // Chandrayaan-1 M3 closed-form distorted-to-undistorted map, mirroring the
+    // ISIS Chandrayaan1M3DistortionMap::SetFocalPlane. The coefficients are
+    // [xp, yp, k1, k2, k3, p1, p2]: the principal point, the radial terms (with
+    // a constant k1), and the decentering terms, in focal-plane units (mm).
+    case CHANDRAYAAN1M3: {
+      if (opticalDistCoeffs.size() != 7) {
+        csm::Error::ErrorType errorType = csm::Error::INDEX_OUT_OF_RANGE;
+        std::string message =
+            "Distortion coefficients for Chandrayaan-1 M3 must be of size 7, "
+            "current size: " +
+            std::to_string(opticalDistCoeffs.size());
+        std::string function = "removeDistortion";
+        throw csm::Error(errorType, message, function);
+      }
+
+      double xp = opticalDistCoeffs[0], yp = opticalDistCoeffs[1];
+      double k1 = opticalDistCoeffs[2], k2 = opticalDistCoeffs[3];
+      double k3 = opticalDistCoeffs[4];
+      double p1 = opticalDistCoeffs[5], p2 = opticalDistCoeffs[6];
+
+      double x = dx - xp;
+      double y = dy - yp;
+      double rr = x * x + y * y;
+      double dr = k1 + k2 * rr + k3 * rr * rr;
+      double dtx = p1 * (rr + 2.0 * x * x) + 2.0 * p2 * x * y;
+      double dty = 2.0 * p1 * x * y + p2 * (rr + 2.0 * y * y);
+      ux = dx + x * dr + dtx;
+      uy = dy + y * dr + dty;
+    } break;
+
     // LROLROCNAC
     case LROLROCNAC: {
       if (opticalDistCoeffs.size() != 1) {
@@ -709,6 +739,51 @@ void applyDistortion(double ux, double uy, double &dx, double &dy,
                   opticalDistCoeffs[2] * r2 * r2;
       dx = ux * dr;
       dy = uy * dr;
+    } break;
+
+    // Chandrayaan-1 M3 undistorted-to-distorted map, solved with the same
+    // fixed-point iteration as the ISIS
+    // Chandrayaan1M3DistortionMap::SetUndistortedFocalPlane. If it does not
+    // converge, the point is left undistorted, as for DAWNFC.
+    case CHANDRAYAAN1M3: {
+      if (opticalDistCoeffs.size() != 7) {
+        csm::Error::ErrorType errorType = csm::Error::INDEX_OUT_OF_RANGE;
+        std::string message =
+            "Distortion coefficients for Chandrayaan-1 M3 must be of size 7, "
+            "current size: " +
+            std::to_string(opticalDistCoeffs.size());
+        std::string function = "applyDistortion";
+        throw csm::Error(errorType, message, function);
+      }
+
+      double xp = opticalDistCoeffs[0], yp = opticalDistCoeffs[1];
+      double k1 = opticalDistCoeffs[2], k2 = opticalDistCoeffs[3];
+      double k3 = opticalDistCoeffs[4];
+      double p1 = opticalDistCoeffs[5], p2 = opticalDistCoeffs[6];
+
+      double xt = ux, yt = uy;
+      double xprevious = 1000000.0, yprevious = 1000000.0;
+      bool converged = false;
+      int maxIterations = 50;
+      for (int i = 0; i < maxIterations; i++) {
+        double rr = xt * xt + yt * yt;
+        double dr = k1 + k2 * rr + k3 * rr * rr;
+        double dtx = p1 * (rr + 2.0 * xt * xt) + 2.0 * p2 * xt * yt;
+        double dty = 2.0 * p1 * xt * yt + p2 * (rr + 2.0 * yt * yt);
+        xt = ux - (dr * xt + dtx);
+        yt = uy - (dr * yt + dty);
+        if (fabs(xt - xprevious) <= tolerance &&
+            fabs(yt - yprevious) <= tolerance) {
+          converged = true;
+          break;
+        }
+        xprevious = xt;
+        yprevious = yt;
+      }
+      if (converged) {
+        dx = xt + xp;
+        dy = yt + yp;
+      }
     } break;
 
     // The LRO LROC NAC distortion model uses an iterative approach to go from
