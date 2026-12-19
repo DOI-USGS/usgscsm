@@ -769,6 +769,16 @@ csm::ImageCoord UsgsAstroLsSensorModel::groundToImage(
   return imagePt;
 }
 
+// The distance, in lines, from the given line to the range of image lines.
+// It is zero for a line in the image.
+static double distanceOutsideImage(double line, int numLines) {
+  if (line < 0.0)
+    return -line;
+  if (line > numLines)
+    return line - numLines;
+  return 0.0;
+}
+
 /**
  * @brief Detailed conversion from a ground point to image coordinates, considering adjustments.
  * 
@@ -815,19 +825,33 @@ csm::ImageCoord UsgsAstroLsSensorModel::groundToImage(
   secantLineSearch(approxPt, groundPt, adj, desiredPrecision, t0, lineErr0,
                    t1, lineErr1);
 
-  // For a long image the projective approximation can be poor. Then the
-  // search may fail, or converge to a spurious solution far outside the
-  // image. In that case restart it from the line, among a coarse set of lines
-  // spanning the image, with the smallest line error.
+  // The search can fail if the camera is poorly behaved near the start
+  // line, or converge to a spurious solution far outside the image if the
+  // projective approximation is poor, as for a long strip. In that case
+  // restart it from the line, among a coarse set of lines spanning the image,
+  // with the smallest line error. Keep the restarted solution only if it is
+  // better: a smaller line error, or a converged solution closer to the image.
   double foundLine = approxPt.line + t1;
-  if (std::abs(lineErr1) > 1.0 || foundLine < -m_nLines ||
-      foundLine > 2.0 * m_nLines) {
+  bool converged = std::abs(lineErr1) <= 1.0;
+  if (!converged || foundLine < -m_nLines || foundLine > 2.0 * m_nLines) {
     LOG_TRACE("Restarting the line search from a coarse set of lines");
-    coarseLineSearch(approxPt, groundPt, adj, t0, lineErr0);
-    t1 = t0 + 0.1;
-    lineErr1 = calcDetectorLineErr(t1, approxPt, groundPt, adj);
-    secantLineSearch(approxPt, groundPt, adj, desiredPrecision, t0, lineErr0,
-                     t1, lineErr1);
+    double s0 = 0.0, err0 = 0.0;
+    coarseLineSearch(approxPt, groundPt, adj, s0, err0);
+    double s1 = s0 + 0.1;
+    double err1 = calcDetectorLineErr(s1, approxPt, groundPt, adj);
+    secantLineSearch(approxPt, groundPt, adj, desiredPrecision, s0, err0, s1,
+                     err1);
+    bool better = false;
+    if (converged)
+      better = std::abs(err1) <= 1.0 &&
+               distanceOutsideImage(approxPt.line + s1, m_nLines) <
+               distanceOutsideImage(foundLine, m_nLines);
+    else
+      better = std::abs(err1) < std::abs(lineErr1);
+    if (better) {
+      t1 = s1;
+      lineErr1 = err1;
+    }
   }
 
   // Update the line with the found value
