@@ -1886,6 +1886,10 @@ DistortionType getDistortionModel(json isd, csm::WarningList *list) {
     return DistortionType::KPLOSHADOWCAM;
   } else if (distortion.compare("cassis") == 0) {
     return DistortionType::CASSIS;
+  } else if (distortion.compare("junocam") == 0) {
+    return DistortionType::JUNOCAM;
+  } else if (distortion.compare("chandrayaan1m3") == 0) {
+    return DistortionType::CHANDRAYAAN1M3;
   }
 
   // Throw on an unknown distortion model rather than silently defaulting to
@@ -2165,6 +2169,42 @@ std::vector<double> getDistortionCoeffs(json isd, csm::WarningList *list) {
               "Utilities::getDistortion()"));
         }
         coefficients = std::vector<double>(36, 0.0);
+      }
+    } break;
+    case DistortionType::JUNOCAM: {
+      try {
+        coefficients = isd.at("optical_distortion")
+                           .at("junocam")
+                           .at("coefficients")
+                           .get<std::vector<double>>();
+
+        return coefficients;
+      } catch (...) {
+        if (list) {
+          list->push_back(csm::Warning(
+              csm::Warning::DATA_NOT_AVAILABLE,
+              "Could not parse the junocam distortion model coefficients.",
+              "Utilities::getDistortion()"));
+        }
+        coefficients = std::vector<double>(3, 0.0);
+      }
+    } break;
+    case DistortionType::CHANDRAYAAN1M3: {
+      try {
+        coefficients = isd.at("optical_distortion")
+                           .at("chandrayaan1m3")
+                           .at("coefficients")
+                           .get<std::vector<double>>();
+
+        return coefficients;
+      } catch (...) {
+        if (list) {
+          list->push_back(csm::Warning(
+              csm::Warning::DATA_NOT_AVAILABLE,
+              "Could not parse the chandrayaan1m3 distortion model coefficients.",
+              "Utilities::getDistortion()"));
+        }
+        coefficients = std::vector<double>(7, 0.0);
       }
     } break;
   }

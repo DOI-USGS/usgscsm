@@ -979,6 +979,22 @@ class UsgsAstroLsSensorModel : public csm::RasterGM,
                              const csm::EcefCoord& groundPt,
                              const std::vector<double>& adj) const;
 
+  // Secant method search for the root of calcDetectorLineErr(), starting from
+  // t0 and t1 and their line errors. On return, t1 and lineErr1 hold the
+  // last estimate.
+  void secantLineSearch(csm::ImageCoord const& approxPt,
+                        const csm::EcefCoord& groundPt,
+                        const std::vector<double>& adj, double desiredPrecision,
+                        double& t0, double& lineErr0, double& t1,
+                        double& lineErr1) const;
+
+  // Among a set of lines spanning the image, find the offset from
+  // approxPt.line with the smallest line error.
+  void coarseLineSearch(csm::ImageCoord const& approxPt,
+                        const csm::EcefCoord& groundPt,
+                        const std::vector<double>& adj, double& bestT,
+                        double& bestErr) const;
+
   csm::NoCorrelationModel _no_corr_model;  // A way to report no correlation
                                            // between images is supported
   std::vector<double> _no_adjustment;  // A vector of zeros indicating no internal adjustment

@@ -351,6 +351,80 @@ void removeDistortion(double dx, double dy, double &ux, double &uy,
       uy = guess_uy;
     } break;
 
+    // The JunoCam distortion model is "reversed" like DAWNFC: its closed-form
+    // maps undistorted to distorted (applyDistortion), so here the undistorted
+    // coordinate is solved for iteratively. This mirrors the ISIS
+    // JunoDistortionMap::SetFocalPlane fixed-point iteration exactly, where
+    //   distorted = undistorted * (1 + k0 + k1*r^2 + k2*r^4)
+    // with r^2 the squared radius of the undistorted point. The coefficients
+    // are given in focal-plane units (the raw INS<ikid>_DISTORTION_K* pixel
+    // coefficients scaled by the pixel pitch, as ISIS does).
+    case JUNOCAM: {
+      if (opticalDistCoeffs.size() != 3) {
+        csm::Error::ErrorType errorType = csm::Error::INDEX_OUT_OF_RANGE;
+        std::string message =
+            "Distortion coefficients for JunoCam must be of size 3, "
+            "current size: " +
+            std::to_string(opticalDistCoeffs.size());
+        std::string function = "removeDistortion";
+        throw csm::Error(errorType, message, function);
+      }
+
+      double k0 = opticalDistCoeffs[0];
+      double k1 = opticalDistCoeffs[1];
+      double k2 = opticalDistCoeffs[2];
+
+      double r2 = dx * dx + dy * dy;
+      double uxEstimate = dx, uyEstimate = dy;
+      double uxPrev = dx, uyPrev = dy;
+      int maxIterations = 20;
+      for (int i = 0; i < maxIterations; i++) {
+        double dr = k0 + k1 * r2 + k2 * r2 * r2;
+        uxEstimate = dx - uxEstimate * dr;
+        uyEstimate = dy - uyEstimate * dr;
+        if (fabs(uxEstimate - uxPrev) < tolerance &&
+            fabs(uyEstimate - uyPrev) < tolerance) {
+          break;
+        }
+        r2 = uxEstimate * uxEstimate + uyEstimate * uyEstimate;
+        uxPrev = uxEstimate;
+        uyPrev = uyEstimate;
+      }
+
+      ux = uxEstimate;
+      uy = uyEstimate;
+    } break;
+
+    // Chandrayaan-1 M3 closed-form distorted-to-undistorted map, mirroring the
+    // ISIS Chandrayaan1M3DistortionMap::SetFocalPlane. The coefficients are
+    // [xp, yp, k1, k2, k3, p1, p2]: the principal point, the radial terms (with
+    // a constant k1), and the decentering terms, in focal-plane units (mm).
+    case CHANDRAYAAN1M3: {
+      if (opticalDistCoeffs.size() != 7) {
+        csm::Error::ErrorType errorType = csm::Error::INDEX_OUT_OF_RANGE;
+        std::string message =
+            "Distortion coefficients for Chandrayaan-1 M3 must be of size 7, "
+            "current size: " +
+            std::to_string(opticalDistCoeffs.size());
+        std::string function = "removeDistortion";
+        throw csm::Error(errorType, message, function);
+      }
+
+      double xp = opticalDistCoeffs[0], yp = opticalDistCoeffs[1];
+      double k1 = opticalDistCoeffs[2], k2 = opticalDistCoeffs[3];
+      double k3 = opticalDistCoeffs[4];
+      double p1 = opticalDistCoeffs[5], p2 = opticalDistCoeffs[6];
+
+      double x = dx - xp;
+      double y = dy - yp;
+      double rr = x * x + y * y;
+      double dr = k1 + k2 * rr + k3 * rr * rr;
+      double dtx = p1 * (rr + 2.0 * x * x) + 2.0 * p2 * x * y;
+      double dty = 2.0 * p1 * x * y + p2 * (rr + 2.0 * y * y);
+      ux = dx + x * dr + dtx;
+      uy = dy + y * dr + dty;
+    } break;
+
     // LROLROCNAC
     case LROLROCNAC: {
       if (opticalDistCoeffs.size() != 1) {
@@ -641,6 +715,75 @@ void applyDistortion(double ux, double uy, double &dx, double &dy,
 
       dx = ux * (1.0 + opticalDistCoeffs[0] * r2);
       dy = uy * (1.0 + opticalDistCoeffs[0] * r2);
+    } break;
+
+    // JunoCam closed-form undistorted-to-distorted map, mirroring the ISIS
+    // JunoDistortionMap::SetUndistortedFocalPlane:
+    //   distorted = undistorted * (1 + k0 + k1*r^2 + k2*r^4)
+    // with r^2 the squared radius of the undistorted point. Coefficients are in
+    // focal-plane units (the raw INS<ikid>_DISTORTION_K* pixel coefficients
+    // scaled by the pixel pitch, as ISIS does).
+    case JUNOCAM: {
+      if (opticalDistCoeffs.size() != 3) {
+        csm::Error::ErrorType errorType = csm::Error::INDEX_OUT_OF_RANGE;
+        std::string message =
+            "Distortion coefficients for JunoCam must be of size 3, "
+            "current size: " +
+            std::to_string(opticalDistCoeffs.size());
+        std::string function = "applyDistortion";
+        throw csm::Error(errorType, message, function);
+      }
+
+      double r2 = ux * ux + uy * uy;
+      double dr = 1.0 + opticalDistCoeffs[0] + opticalDistCoeffs[1] * r2 +
+                  opticalDistCoeffs[2] * r2 * r2;
+      dx = ux * dr;
+      dy = uy * dr;
+    } break;
+
+    // Chandrayaan-1 M3 undistorted-to-distorted map, solved with the same
+    // fixed-point iteration as the ISIS
+    // Chandrayaan1M3DistortionMap::SetUndistortedFocalPlane. If it does not
+    // converge, the point is left undistorted, as for DAWNFC.
+    case CHANDRAYAAN1M3: {
+      if (opticalDistCoeffs.size() != 7) {
+        csm::Error::ErrorType errorType = csm::Error::INDEX_OUT_OF_RANGE;
+        std::string message =
+            "Distortion coefficients for Chandrayaan-1 M3 must be of size 7, "
+            "current size: " +
+            std::to_string(opticalDistCoeffs.size());
+        std::string function = "applyDistortion";
+        throw csm::Error(errorType, message, function);
+      }
+
+      double xp = opticalDistCoeffs[0], yp = opticalDistCoeffs[1];
+      double k1 = opticalDistCoeffs[2], k2 = opticalDistCoeffs[3];
+      double k3 = opticalDistCoeffs[4];
+      double p1 = opticalDistCoeffs[5], p2 = opticalDistCoeffs[6];
+
+      double xt = ux, yt = uy;
+      double xprevious = 1000000.0, yprevious = 1000000.0;
+      bool converged = false;
+      int maxIterations = 50;
+      for (int i = 0; i < maxIterations; i++) {
+        double rr = xt * xt + yt * yt;
+        double dr = k1 + k2 * rr + k3 * rr * rr;
+        double dtx = p1 * (rr + 2.0 * xt * xt) + 2.0 * p2 * xt * yt;
+        double dty = 2.0 * p1 * xt * yt + p2 * (rr + 2.0 * yt * yt);
+        xt = ux - (dr * xt + dtx);
+        yt = uy - (dr * yt + dty);
+        if (fabs(xt - xprevious) <= tolerance &&
+            fabs(yt - yprevious) <= tolerance) {
+          converged = true;
+          break;
+        }
+        xprevious = xt;
+        yprevious = yt;
+      }
+      if (converged) {
+        dx = xt + xp;
+        dy = yt + yp;
+      }
     } break;
 
     // The LRO LROC NAC distortion model uses an iterative approach to go from
