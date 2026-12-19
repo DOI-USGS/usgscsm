@@ -3197,20 +3197,6 @@ csm::EcefVector UsgsAstroLsSensorModel::getSunPosition(
 }
 
 /**
- * @brief Calculates the line error for detector positioning.
- *
- * @description A helper function for ground to image transformations, which
- * computes the error in detector line positioning relative to an approximated
- * image point and a given ground point.
- *
- * @param t The time step for adjustment.
- * @param approxPt The approximated image point.
- * @param groundPt The target ground point.
- * @param adj Adjustments to the sensor model parameters.
- * 
- * @return The calculated line error.
- */
-/**
  * @brief Secant method search for the line that views a ground point.
  *
  * @description Finds the root of calcDetectorLineErr() with the secant method,
@@ -3264,6 +3250,20 @@ void UsgsAstroLsSensorModel::coarseLineSearch(
   }
 }
 
+/**
+ * @brief Calculates the line error for detector positioning.
+ *
+ * @description A helper function for ground to image transformations, which
+ * computes the error in detector line positioning relative to an approximated
+ * image point and a given ground point.
+ *
+ * @param t The time step for adjustment.
+ * @param approxPt The approximated image point.
+ * @param groundPt The target ground point.
+ * @param adj Adjustments to the sensor model parameters.
+ * 
+ * @return The calculated line error.
+ */
 double UsgsAstroLsSensorModel::calcDetectorLineErr(double t, csm::ImageCoord const& approxPt,
                                                    const csm::EcefCoord& groundPt,
                                                    const std::vector<double>& adj) const {
