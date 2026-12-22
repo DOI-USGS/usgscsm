@@ -473,8 +473,7 @@ void removeDistortion(double dx, double dy, double &ux, double &uy,
             "(perspective_x, perspective_y, center_point_x, center_point_y, k0, k1), "
             "current size: " +
             std::to_string(opticalDistCoeffs.size()) +
-            ". The radial coefficients k0 and k1 (OD_K) are currently missing from ALE "
-            "(tracked in DOI-USGS/ale#729).";
+            ". The radial coefficients k0 and k1 (OD_K) are missing from the ISD.";
         std::string function = "removeDistortion";
         throw csm::Error(errorType, message, function);
       }
@@ -901,8 +900,7 @@ void applyDistortion(double ux, double uy, double &dx, double &dy,
             "(perspective_x, perspective_y, center_point_x, center_point_y, k0, k1), "
             "current size: " +
             std::to_string(opticalDistCoeffs.size()) +
-            ". The radial coefficients k0 and k1 (OD_K) are currently missing from ALE "
-            "(tracked in DOI-USGS/ale#729).";
+            ". The radial coefficients k0 and k1 (OD_K) are missing from the ISD.";
         std::string function = "applyDistortion";
         throw csm::Error(errorType, message, function);
       }
