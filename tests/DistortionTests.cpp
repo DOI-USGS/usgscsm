@@ -609,15 +609,15 @@ TEST(LunarOrbiter, removeThrows) {
 // Using small test coefficients for verification
 static std::vector<double> legendreCoeffs() {
   std::vector<double> coeffs(42, 0.0);
-  // X coefficients (20) - small values for testing
-  coeffs[0] = 0.001;   // P_0(x)*P_1(y)
-  coeffs[1] = 0.0005;  // P_1(x)*P_0(y)
-  coeffs[2] = 0.0002;  // P_0(x)*P_2(y)
+  // X coefficients (20) - small values for testing (order 1e-5 like real MVIC)
+  coeffs[0] = 1e-5;   // P_0(x)*P_1(y)
+  coeffs[1] = 5e-6;   // P_1(x)*P_0(y)
+  coeffs[2] = 2e-6;   // P_0(x)*P_2(y)
 
   // Y coefficients (20) starting at index 20
-  coeffs[20] = 0.0008; // P_0(x)*P_1(y)
-  coeffs[21] = 0.0003; // P_1(x)*P_0(y)
-  coeffs[22] = 0.0001; // P_0(x)*P_2(y)
+  coeffs[20] = 8e-6;  // P_0(x)*P_1(y)
+  coeffs[21] = 3e-6;  // P_1(x)*P_0(y)
+  coeffs[22] = 1e-6;  // P_0(x)*P_2(y)
 
   // Focal plane bounds (MVIC defaults)
   coeffs[40] = 32.5;   // focalPlaneHalfX
