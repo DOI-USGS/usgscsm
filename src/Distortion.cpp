@@ -18,6 +18,82 @@ static double cassisChiDotA(double x, double y, const double *A) {
 // the input unchanged. Match that guard here. Bound = 0.5*pitch*width + 0.2 mm.
 static const double cassisFocalBound = 0.5 * 0.01 * 2048.0 + 0.2;
 
+// Compute Legendre polynomial P_n(x) for n = 0 to 5.
+// Using recurrence relation: (n+1)P_{n+1}(x) = (2n+1)xP_n(x) - nP_{n-1}(x)
+// with P_0(x) = 1 and P_1(x) = x.
+static void computeLegendrePolynomials(double x, double *P) {
+  P[0] = 1.0;
+  P[1] = x;
+  P[2] = (3.0 * x * x - 1.0) / 2.0;
+  P[3] = (5.0 * x * x * x - 3.0 * x) / 2.0;
+  P[4] = (35.0 * x * x * x * x - 30.0 * x * x + 3.0) / 8.0;
+  P[5] = (63.0 * x * x * x * x * x - 70.0 * x * x * x + 15.0 * x) / 8.0;
+}
+
+// Compute Legendre distortion corrections given scaled coordinates [-1, 1]
+// and 20 coefficients for each direction. Coefficients are ordered as cross-products:
+// P_0(x)*P_1(y), P_1(x)*P_0(y), P_0(x)*P_2(y), P_1(x)*P_1(y), P_2(x)*P_0(y), ...
+// Ported from ISIS NewHorizonsMvicFrameCameraDistortionMap.
+static void computeLegendreDistortionCorrections(double xscaled, double yscaled,
+                                                 const std::vector<double> &xCoeffs,
+                                                 const std::vector<double> &yCoeffs,
+                                                 double &deltax, double &deltay) {
+  if (xCoeffs.size() != 20 || yCoeffs.size() != 20) {
+    // If we don't have exactly 20 coefficients, return zero correction
+    deltax = 0.0;
+    deltay = 0.0;
+    return;
+  }
+
+  double lpx[6], lpy[6];
+  computeLegendrePolynomials(xscaled, lpx);
+  computeLegendrePolynomials(yscaled, lpy);
+
+  deltax =
+      xCoeffs[0] * lpx[0] * lpy[1] +
+      xCoeffs[1] * lpx[1] * lpy[0] +
+      xCoeffs[2] * lpx[0] * lpy[2] +
+      xCoeffs[3] * lpx[1] * lpy[1] +
+      xCoeffs[4] * lpx[2] * lpy[0] +
+      xCoeffs[5] * lpx[0] * lpy[3] +
+      xCoeffs[6] * lpx[1] * lpy[2] +
+      xCoeffs[7] * lpx[2] * lpy[1] +
+      xCoeffs[8] * lpx[3] * lpy[0] +
+      xCoeffs[9] * lpx[0] * lpy[4] +
+      xCoeffs[10] * lpx[1] * lpy[3] +
+      xCoeffs[11] * lpx[2] * lpy[2] +
+      xCoeffs[12] * lpx[3] * lpy[1] +
+      xCoeffs[13] * lpx[4] * lpy[0] +
+      xCoeffs[14] * lpx[0] * lpy[5] +
+      xCoeffs[15] * lpx[1] * lpy[4] +
+      xCoeffs[16] * lpx[2] * lpy[3] +
+      xCoeffs[17] * lpx[3] * lpy[2] +
+      xCoeffs[18] * lpx[4] * lpy[1] +
+      xCoeffs[19] * lpx[5] * lpy[0];
+
+  deltay =
+      yCoeffs[0] * lpx[0] * lpy[1] +
+      yCoeffs[1] * lpx[1] * lpy[0] +
+      yCoeffs[2] * lpx[0] * lpy[2] +
+      yCoeffs[3] * lpx[1] * lpy[1] +
+      yCoeffs[4] * lpx[2] * lpy[0] +
+      yCoeffs[5] * lpx[0] * lpy[3] +
+      yCoeffs[6] * lpx[1] * lpy[2] +
+      yCoeffs[7] * lpx[2] * lpy[1] +
+      yCoeffs[8] * lpx[3] * lpy[0] +
+      yCoeffs[9] * lpx[0] * lpy[4] +
+      yCoeffs[10] * lpx[1] * lpy[3] +
+      yCoeffs[11] * lpx[2] * lpy[2] +
+      yCoeffs[12] * lpx[3] * lpy[1] +
+      yCoeffs[13] * lpx[4] * lpy[0] +
+      yCoeffs[14] * lpx[0] * lpy[5] +
+      yCoeffs[15] * lpx[1] * lpy[4] +
+      yCoeffs[16] * lpx[2] * lpy[3] +
+      yCoeffs[17] * lpx[3] * lpy[2] +
+      yCoeffs[18] * lpx[4] * lpy[1] +
+      yCoeffs[19] * lpx[5] * lpy[0];
+}
+
 /**
  * @description Calculates the Jacobian matrix of the distortion function at a specific point (x, y). 
  * The distortion model is based on the given optical distortion coefficients.
@@ -463,6 +539,51 @@ void removeDistortion(double dx, double dy, double &ux, double &uy,
       return;
     } break;
 
+    // LEGENDRE distortion model from New Horizons MVIC.
+    // Uses Legendre polynomial cross-products with 20 coefficients per direction.
+    // Coefficients: [20 x coeffs, 20 y coeffs, focalPlaneHalfX, focalPlaneHalfY]
+    // Ported from ISIS NewHorizonsMvicFrameCameraDistortionMap::SetFocalPlane
+    case LEGENDRE: {
+      if (opticalDistCoeffs.size() != 42) {
+        csm::Error::ErrorType errorType = csm::Error::INDEX_OUT_OF_RANGE;
+        std::string message =
+            "Distortion coefficients for Legendre must be of size 42 "
+            "(20 x coeffs, 20 y coeffs, halfX, halfY), current size: " +
+            std::to_string(opticalDistCoeffs.size());
+        std::string function = "removeDistortion";
+        throw csm::Error(errorType, message, function);
+      }
+
+      std::vector<double> xCoeffs(opticalDistCoeffs.begin(), opticalDistCoeffs.begin() + 20);
+      std::vector<double> yCoeffs(opticalDistCoeffs.begin() + 20, opticalDistCoeffs.begin() + 40);
+      double focalPlaneHalfX = opticalDistCoeffs[40];
+      double focalPlaneHalfY = opticalDistCoeffs[41];
+
+      // If outside detector bounds, return unchanged
+      if (fabs(dx) > focalPlaneHalfX || fabs(dy) > focalPlaneHalfY) {
+        ux = dx;
+        uy = dy;
+        return;
+      }
+
+      // Scale to [-1, 1] and negate (ISIS coordinate system)
+      double xscaled = -dx / focalPlaneHalfX;
+      double yscaled = -dy / focalPlaneHalfY;
+
+      // Compute distortion corrections
+      double deltax, deltay;
+      computeLegendreDistortionCorrections(xscaled, yscaled, xCoeffs, yCoeffs, deltax, deltay);
+
+      // Apply corrections
+      xscaled += deltax;
+      yscaled += deltay;
+
+      // Scale back and negate
+      ux = -xscaled * focalPlaneHalfX;
+      uy = -yscaled * focalPlaneHalfY;
+      return;
+    } break;
+
     // LUNARORBITER is declared and emitted by ALE but not implemented here.
     case LUNARORBITER:
       throw csm::Error(csm::Error::UNSUPPORTED_FUNCTION,
@@ -855,6 +976,72 @@ void applyDistortion(double ux, double uy, double &dx, double &dy,
       dx *= focalLength; dy *= focalLength; // Convert back to pixel coordinates
     }
     break;
+
+    // LEGENDRE distortion model from New Horizons MVIC.
+    // Uses Legendre polynomial cross-products with 20 coefficients per direction.
+    // Coefficients: [20 x coeffs, 20 y coeffs, focalPlaneHalfX, focalPlaneHalfY]
+    // Ported from ISIS NewHorizonsMvicFrameCameraDistortionMap::SetUndistortedFocalPlane
+    case LEGENDRE: {
+      if (opticalDistCoeffs.size() != 42) {
+        csm::Error::ErrorType errorType = csm::Error::INDEX_OUT_OF_RANGE;
+        std::string message =
+            "Distortion coefficients for Legendre must be of size 42 "
+            "(20 x coeffs, 20 y coeffs, halfX, halfY), current size: " +
+            std::to_string(opticalDistCoeffs.size());
+        std::string function = "applyDistortion";
+        throw csm::Error(errorType, message, function);
+      }
+
+      std::vector<double> xCoeffs(opticalDistCoeffs.begin(), opticalDistCoeffs.begin() + 20);
+      std::vector<double> yCoeffs(opticalDistCoeffs.begin() + 20, opticalDistCoeffs.begin() + 40);
+      double focalPlaneHalfX = opticalDistCoeffs[40];
+      double focalPlaneHalfY = opticalDistCoeffs[41];
+
+      // Scale to [-1, 1] and negate (ISIS coordinate system)
+      double uxScaled = -ux / focalPlaneHalfX;
+      double uyScaled = -uy / focalPlaneHalfY;
+
+      double xtScaled = uxScaled;
+      double ytScaled = uyScaled;
+
+      double xScaledPrevious = 1000000.0;
+      double yScaledPrevious = 1000000.0;
+
+      double localTolerance = 0.000001;
+      bool bConverged = false;
+
+      // Iteratively apply distortion
+      for (int i = 0; i < 50; i++) {
+        double xScaledDistortion, yScaledDistortion;
+        computeLegendreDistortionCorrections(xtScaled, ytScaled, xCoeffs, yCoeffs,
+                                             xScaledDistortion, yScaledDistortion);
+
+        // Update scaled image coordinates
+        xtScaled = uxScaled - xScaledDistortion;
+        ytScaled = uyScaled - yScaledDistortion;
+
+        // Check for convergence
+        if (fabs(xtScaled - xScaledPrevious) <= localTolerance &&
+            fabs(ytScaled - yScaledPrevious) <= localTolerance) {
+          bConverged = true;
+          break;
+        }
+
+        xScaledPrevious = xtScaled;
+        yScaledPrevious = ytScaled;
+      }
+
+      if (bConverged) {
+        // Scale back and negate
+        dx = -xtScaled * focalPlaneHalfX;
+        dy = -ytScaled * focalPlaneHalfY;
+      } else {
+        // If not converged, return undistorted coordinates
+        dx = ux;
+        dy = uy;
+      }
+      return;
+    } break;
 
     // LUNARORBITER is declared and emitted by ALE but not implemented here.
     case LUNARORBITER:

@@ -1886,6 +1886,8 @@ DistortionType getDistortionModel(json isd, csm::WarningList *list) {
     return DistortionType::KPLOSHADOWCAM;
   } else if (distortion.compare("cassis") == 0) {
     return DistortionType::CASSIS;
+  } else if (distortion.compare("legendre") == 0) {
+    return DistortionType::LEGENDRE;
   }
 
   // Throw on an unknown distortion model rather than silently defaulting to
@@ -2165,6 +2167,61 @@ std::vector<double> getDistortionCoeffs(json isd, csm::WarningList *list) {
               "Utilities::getDistortion()"));
         }
         coefficients = std::vector<double>(36, 0.0);
+      }
+    } break;
+    case DistortionType::LEGENDRE: {
+      try {
+        std::vector<double> coefficientsX, coefficientsY;
+
+        coefficientsX = isd.at("optical_distortion")
+                            .at("legendre")
+                            .at("x_coefficients")
+                            .get<std::vector<double>>();
+        coefficientsX.resize(20, 0.0);
+
+        coefficientsY = isd.at("optical_distortion")
+                            .at("legendre")
+                            .at("y_coefficients")
+                            .get<std::vector<double>>();
+        coefficientsY.resize(20, 0.0);
+
+        coefficients = coefficientsX;
+        coefficients.insert(coefficients.end(), coefficientsY.begin(),
+                            coefficientsY.end());
+
+        // Append focal plane bounds. Try to read from ISD, fall back to MVIC defaults.
+        // For New Horizons MVIC: halfX = 32.5 mm, halfY = 0.832 mm
+        double focalPlaneHalfX = 32.5;  // Default for MVIC
+        double focalPlaneHalfY = 0.832;
+
+        try {
+          focalPlaneHalfX = isd.at("optical_distortion")
+                               .at("legendre")
+                               .at("focal_plane_half_x")
+                               .get<double>();
+          focalPlaneHalfY = isd.at("optical_distortion")
+                               .at("legendre")
+                               .at("focal_plane_half_y")
+                               .get<double>();
+        } catch (...) {
+          // Use defaults (MVIC bounds)
+        }
+
+        coefficients.push_back(focalPlaneHalfX);
+        coefficients.push_back(focalPlaneHalfY);
+
+        return coefficients;
+      } catch (...) {
+        if (list) {
+          list->push_back(csm::Warning(csm::Warning::DATA_NOT_AVAILABLE,
+                                       "Could not parse a set of Legendre "
+                                       "distortion model coefficients.",
+                                       "Utilities::getDistortion()"));
+        }
+        // Default: 20 x coeffs, 20 y coeffs (all zero), MVIC bounds
+        coefficients = std::vector<double>(40, 0.0);
+        coefficients.push_back(32.5);   // MVIC focalPlaneHalfX
+        coefficients.push_back(0.832);  // MVIC focalPlaneHalfY
       }
     } break;
   }
